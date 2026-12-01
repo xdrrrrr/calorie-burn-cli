@@ -14,6 +14,13 @@ FOOD_ITEMS = [
     ("라면 (1봉지)", 500.0),
 ]
 
+ACTIVITY_LEVELS = {
+    "1": ("좌식 생활 (주로 앉아서 공부/근무)", 1.20),
+    "2": ("가벼운 활동 (일상 보행·통학 많음)", 1.30),
+    "3": ("보통 활동 (서서 일하거나 활동량 높음)", 1.40),
+    "4": ("매우 활동적 (육체 활동이 많은 일상)", 1.50),
+}
+
 
 def load_model():
     if not os.path.exists(MODEL_PATH):
@@ -164,6 +171,66 @@ def feature_b_food_and_weight_loss(model, session: dict):
     print("  ※ 식단 섭취량이 유지된다는 가정하의 추정치입니다.")
 
 
+def feature_c_bmr_tdee_nutrition(model, session: dict):
+    """기능 C: 기초대사량(BMR)·활동대사량(TDEE) 계산 및 일일 식단 가이드"""
+    print("\n" + "=" * 56)
+    print(" [기능 C] 일일 대사량(BMR/TDEE) 및 식단 영양 가이드")
+    print("=" * 56)
+
+    if "calories" in session:
+        reuse = input(
+            f"최근 입력한 신체 정보 및 운동 소모량({session['calories']:.1f} kcal)을 사용하시겠습니까? (y/n): "
+        ).strip().lower()
+        if reuse != "y":
+            feature_a_predict_calories(model, session)
+    else:
+        print("저장된 신체·운동 기록이 없어 먼저 [기능 A]를 실행합니다.")
+        feature_a_predict_calories(model, session)
+
+    gender = session["gender"]
+    age = session["age"]
+    height = session["height"]
+    weight = session["weight"]
+    workout_kcal = session["calories"]
+
+    print("\n평소 운동 외 일상 활동 수준을 선택하세요:")
+    for key, (desc, _) in ACTIVITY_LEVELS.items():
+        print(f"  {key}. {desc}")
+
+    while True:
+        act_choice = input("번호 선택 (1~4): ").strip()
+        if act_choice in ACTIVITY_LEVELS:
+            act_desc, act_factor = ACTIVITY_LEVELS[act_choice]
+            break
+        print("  -> 1~4 사이의 번호를 입력해 주세요.")
+
+    # Mifflin-St Jeor 공식 기반 기초대사량(BMR)
+    if gender == "male":
+        bmr = 10.0 * weight + 6.25 * height - 5.0 * age + 5.0
+    else:
+        bmr = 10.0 * weight + 6.25 * height - 5.0 * age - 161.0
+
+    # 일상 기본 소비량 + 모델이 예측한 오늘의 운동 소모량
+    base_daily_kcal = bmr * act_factor
+    workout_day_tdee = base_daily_kcal + workout_kcal
+
+    # 체중 감량 권장 열량 (안전 하한: BMR 이상 유지)
+    cut_kcal = max(bmr, workout_day_tdee - 400.0)
+    # 운동하는 성인 기준 권장 단백질 섭취량 (체중 1kg당 1.4 ~ 1.8g)
+    protein_min = weight * 1.4
+    protein_max = weight * 1.8
+
+    print("\n--- [일일 대사량 및 식단 분석 결과] ---")
+    print(f"• 선택 활동 수준        : {act_desc}")
+    print(f"• 기초대사량 (BMR)      : {bmr:,.1f} kcal / 일")
+    print(f"• 비운동일 추정 소비량  : {base_daily_kcal:,.1f} kcal / 일")
+    print(f"• 운동일 총 소비량(TDEE): {workout_day_tdee:,.1f} kcal / 일 (운동 +{workout_kcal:.1f} kcal 반영)")
+    print("-" * 56)
+    print(f"• 체중 유지 권장 섭취량 : 약 {workout_day_tdee:,.0f} kcal / 일")
+    print(f"• 완만한 감량 권장량    : 약 {cut_kcal:,.0f} kcal / 일 (-400 kcal 적자 기준)")
+    print(f"• 일일 권장 단백질량    : {protein_min:.0f} ~ {protein_max:.0f} g / 일 (체중 기준 1.4~1.8 g/kg)")
+
+
 def main():
     model = load_model()
     session = {}
@@ -174,6 +241,7 @@ def main():
         print("=" * 56)
         print(" 1. [기능 A] 운동 칼로리 소모량 예측 및 운동 강도 분석")
         print(" 2. [기능 B] 음식 칼로리 환산 및 체중 감량 기간 예측")
+        print(" 3. [기능 C] 일일 대사량(BMR/TDEE) 및 식단 영양 가이드")
         print(" 0. 프로그램 종료")
         print("=" * 56)
 
@@ -182,6 +250,8 @@ def main():
             feature_a_predict_calories(model, session)
         elif choice == "2":
             feature_b_food_and_weight_loss(model, session)
+        elif choice == "3":
+            feature_c_bmr_tdee_nutrition(model, session)
         elif choice == "0":
             print("프로그램을 종료합니다.")
             break
